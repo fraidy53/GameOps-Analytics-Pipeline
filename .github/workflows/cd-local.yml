@@ -36,16 +36,66 @@ jobs:
           docker version
           docker compose version
 
+      - name: Build images with retry
+        shell: powershell
+        run: |
+          $built = $false
+
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Write-Host "Docker build attempt $attempt/3"
+            docker compose build
+
+            if ($LASTEXITCODE -eq 0) {
+              $built = $true
+              break
+            }
+
+            if ($attempt -lt 3) {
+              Write-Host "Build failed. Retrying after 10 seconds."
+              Start-Sleep -Seconds 10
+            }
+          }
+
+          if (-not $built) {
+            throw "Docker image build failed after 3 attempts"
+          }
+
       - name: Deploy local stack
         shell: powershell
         run: |
-          docker compose up --build -d --remove-orphans
+          # Recreate the one-shot container so script and line-ending changes apply.
+          docker compose rm -s -f kafka-init
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to remove the previous kafka-init container"
+          }
+
+          docker compose up -d --remove-orphans --no-build
+          if ($LASTEXITCODE -ne 0) {
+            docker compose ps -a
+            docker compose logs --tail 150
+            throw "Docker Compose deployment failed"
+          }
+
           docker compose ps -a
+
+          $kafkaInitId = (docker compose ps -a -q kafka-init).Trim()
+          if (-not $kafkaInitId) {
+            throw "kafka-init container was not created"
+          }
+
+          $kafkaInitExitCode = (docker inspect `
+            --format "{{.State.ExitCode}}" $kafkaInitId).Trim()
+
+          if ($kafkaInitExitCode -ne "0") {
+            docker compose logs --tail 100 kafka-init
+            throw "kafka-init failed with exit code $kafkaInitExitCode"
+          }
 
       - name: Wait for API readiness
         shell: powershell
         run: |
           $ready = $false
+          $lastError = "No response received"
 
           for ($attempt = 1; $attempt -le 45; $attempt++) {
             try {
@@ -60,7 +110,12 @@ jobs:
               }
             }
             catch {
-              Write-Host "Readiness attempt $attempt/45 failed."
+              $lastError = $_.Exception.Message
+              Write-Host "Readiness attempt $attempt/45 failed: $lastError"
+
+              if ($attempt % 5 -eq 0) {
+                docker compose ps -a
+              }
             }
 
             Start-Sleep -Seconds 2
@@ -68,8 +123,8 @@ jobs:
 
           if (-not $ready) {
             docker compose ps -a
-            docker compose logs --tail 150
-            throw "API readiness check failed"
+            docker compose logs --tail 150 api kafka-init
+            throw "API readiness check failed. Last error: $lastError"
           }
 
       - name: Run smoke test

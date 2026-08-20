@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 FROM golang:1.23.6-alpine3.21 AS build
 
 WORKDIR /src
@@ -23,4 +22,3 @@ COPY --from=build --chown=app:app /out/log-api /usr/local/bin/log-api
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/log-api"]
-

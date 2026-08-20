@@ -240,6 +240,16 @@ git push origin main
 
 다음 CD 실행에서는 Runner가 LF 파일을 Checkout하고 `kafka-init`이 `Exited (0)`으로 완료되어야 합니다.
 
+### Docker Hub TLS handshake timeout
+
+다음 오류는 Dockerfile 문제보다 Docker Hub 통신이 일시적으로 지연된 경우가 많습니다.
+
+```text
+net/http: TLS handshake timeout
+```
+
+Local CD는 이미지 빌드를 최대 3번 재시도하고, 모두 실패하면 Readiness로 넘어가지 않고 즉시 실패하도록 구성되어 있습니다. Docker Desktop의 인터넷 연결과 Docker Hub 상태를 확인한 뒤 Workflow를 다시 실행합니다.
+
 ### Consumer가 Snappy 오류로 재시작할 때
 
 ```powershell
