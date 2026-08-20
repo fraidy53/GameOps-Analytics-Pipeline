@@ -235,7 +235,7 @@ docker compose logs -f --tail 50 analytics-consumer
 : invalid option name
 ```
 
-`.gitattributes`가 `*.sh`의 LF 줄바꿈을 강제합니다. Git에 처음 반영할 때 다음 명령을 실행합니다.
+`.gitattributes`가 `*.sh`의 LF 줄바꿈을 강제하며, `kafka-init`도 실행 직전에 CR 문자를 제거합니다. 따라서 Windows Runner의 기존 작업 폴더에 CRLF 파일이 남은 경우에도 실행할 수 있습니다. Git에 처음 반영할 때 다음 명령을 실행합니다.
 
 ```powershell
 git add --renormalize .

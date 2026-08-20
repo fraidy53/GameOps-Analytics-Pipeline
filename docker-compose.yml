@@ -44,7 +44,10 @@ services:
       KAFKA_TOPIC: ${KAFKA_TOPIC:-game-logs}
       KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-6}
       KAFKA_RETENTION_MS: ${KAFKA_RETENTION_MS:-604800000}
-    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    # Normalize Windows CRLF at runtime before Bash reads the mounted script.
+    # .gitattributes still keeps the repository copy as LF; this is a safety net
+    # for Windows self-hosted runners and existing worktrees.
+    entrypoint: ["/bin/bash", "-c", "tr -d '\\015' < /scripts/create-topics.sh | /bin/bash"]
     volumes:
       - ./scripts/create-topics.sh:/scripts/create-topics.sh:ro
     networks:

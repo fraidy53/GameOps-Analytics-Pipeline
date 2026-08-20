@@ -229,7 +229,7 @@ docker compose -p gameops-analytics-pipeline logs --tail 150
 : invalid option name
 ```
 
-저장소의 `.gitattributes`는 `*.sh`를 LF로 고정합니다. 처음 적용할 때 파일을 다시 정규화해 Commit합니다.
+저장소의 `.gitattributes`는 `*.sh`를 LF로 고정합니다. 또한 `kafka-init`은 실행 직전에 숨은 CR 문자를 제거하므로, Windows Runner의 기존 작업 폴더에 CRLF 파일이 남아 있어도 정상 실행됩니다. 처음 적용할 때 저장소 파일도 다시 정규화해 Commit합니다.
 
 ```powershell
 git add --renormalize .
@@ -238,7 +238,7 @@ git commit -m "fix: preserve LF for container shell scripts"
 git push origin main
 ```
 
-다음 CD 실행에서는 Runner가 LF 파일을 Checkout하고 `kafka-init`이 `Exited (0)`으로 완료되어야 합니다.
+다음 CD 실행에서는 `kafka-init`이 `Exited (0)`으로 완료되어야 합니다.
 
 ### Docker Hub TLS handshake timeout
 
