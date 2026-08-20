@@ -25,6 +25,9 @@ jobs:
       - name: Python syntax check
         run: python -m py_compile analytics/consumer.py scripts/generate-sample-events.py
 
+      - name: Linux shell syntax check
+        run: bash -n scripts/create-topics.sh scripts/smoke-test.sh
+
       - name: Docker Compose validation
         run: docker compose config --quiet
 

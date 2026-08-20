@@ -222,6 +222,24 @@ docker compose -p gameops-analytics-pipeline ps -a
 docker compose -p gameops-analytics-pipeline logs --tail 150
 ```
 
+`kafka-init` 로그에 다음 오류가 있으면 Windows Checkout이 셸 스크립트를 CRLF로 변경한 상태입니다.
+
+```text
+/scripts/create-topics.sh: line 2: set: pipefail
+: invalid option name
+```
+
+저장소의 `.gitattributes`는 `*.sh`를 LF로 고정합니다. 처음 적용할 때 파일을 다시 정규화해 Commit합니다.
+
+```powershell
+git add --renormalize .
+git status
+git commit -m "fix: preserve LF for container shell scripts"
+git push origin main
+```
+
+다음 CD 실행에서는 Runner가 LF 파일을 Checkout하고 `kafka-init`이 `Exited (0)`으로 완료되어야 합니다.
+
 ### Consumer가 Snappy 오류로 재시작할 때
 
 ```powershell

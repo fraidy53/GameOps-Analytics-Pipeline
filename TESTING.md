@@ -225,3 +225,20 @@ docker compose logs -f --tail 50 analytics-consumer
 ```
 
 `event processed` 로그가 출력되면 기존 Kafka 메시지부터 정상적으로 처리되는 상태입니다.
+
+## 문제 해결: Windows에서 kafka-init이 Exited (2)일 때
+
+다음 오류는 Windows CRLF 줄바꿈이 Linux 셸 스크립트에 들어갔을 때 발생합니다.
+
+```text
+/scripts/create-topics.sh: line 2: set: pipefail
+: invalid option name
+```
+
+`.gitattributes`가 `*.sh`의 LF 줄바꿈을 강제합니다. Git에 처음 반영할 때 다음 명령을 실행합니다.
+
+```powershell
+git add --renormalize .
+git commit -m "fix: preserve LF for container shell scripts"
+git push origin main
+```
