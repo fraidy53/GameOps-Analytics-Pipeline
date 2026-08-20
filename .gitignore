@@ -1,0 +1,13 @@
+.env
+_work/
+*.log
+*.zip
+coverage.out
+__pycache__/
+*.py[cod]
+.pytest_cache/
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+!terraform/example.tfvars

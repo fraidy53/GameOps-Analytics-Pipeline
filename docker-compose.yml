@@ -1,0 +1,127 @@
+name: gameops-analytics-pipeline
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    hostname: kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: CONTROLLER://:9093,PLAINTEXT://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      KAFKA_NUM_PARTITIONS: ${KAFKA_PARTITIONS:-6}
+      KAFKA_LOG_RETENTION_MS: ${KAFKA_RETENTION_MS:-604800000}
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/tmp/kraft-combined-logs
+    networks:
+      - log-pipeline
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-game-logs}
+      KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-6}
+      KAFKA_RETENTION_MS: ${KAFKA_RETENTION_MS:-604800000}
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    volumes:
+      - ./scripts/create-topics.sh:/scripts/create-topics.sh:ro
+    networks:
+      - log-pipeline
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      HTTP_ADDR: :8080
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-game-logs}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-1048576}
+      MAX_INFLIGHT_REQUESTS: ${MAX_INFLIGHT_REQUESTS:-256}
+      PUBLISH_TIMEOUT: ${PUBLISH_TIMEOUT:-5s}
+      SHUTDOWN_TIMEOUT: 10s
+    ports:
+      - "${API_PORT:-8080}:8080"
+    networks:
+      - log-pipeline
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gameops}
+      POSTGRES_USER: ${POSTGRES_USER:-gameops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gameops-local}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - log-pipeline
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gameops} -d ${POSTGRES_DB:-gameops}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  analytics-consumer:
+    build:
+      context: ./analytics
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-game-logs}
+      KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-gameops-analytics}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-gameops}:${POSTGRES_PASSWORD:-gameops-local}@postgres:5432/${POSTGRES_DB:-gameops}
+    networks:
+      - log-pipeline
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  kafka-data:
+  postgres-data:
+
+networks:
+  log-pipeline:
+    driver: bridge

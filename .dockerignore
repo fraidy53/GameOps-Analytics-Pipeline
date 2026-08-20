@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+outputs
+work
+_work
+terraform/.terraform
+terraform/*.tfstate*
+*.zip
+*.log
+coverage.out
+__pycache__
+*.py[cod]

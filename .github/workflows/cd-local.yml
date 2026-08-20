@@ -1,0 +1,103 @@
+name: Local CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gameops-local-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, Windows, X64, gameops]
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out verified revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          clean: true
+
+      - name: Show deployment revision
+        shell: powershell
+        run: |
+          Write-Host "Deploying commit: $(git rev-parse HEAD)"
+          docker version
+          docker compose version
+
+      - name: Deploy local stack
+        shell: powershell
+        run: |
+          docker compose up --build -d --remove-orphans
+          docker compose ps -a
+
+      - name: Wait for API readiness
+        shell: powershell
+        run: |
+          $ready = $false
+
+          for ($attempt = 1; $attempt -le 45; $attempt++) {
+            try {
+              $response = Invoke-RestMethod `
+                -Uri "http://localhost:8080/health/ready" `
+                -TimeoutSec 3
+
+              if ($response.status -eq "ready") {
+                $ready = $true
+                Write-Host "API is ready."
+                break
+              }
+            }
+            catch {
+              Write-Host "Readiness attempt $attempt/45 failed."
+            }
+
+            Start-Sleep -Seconds 2
+          }
+
+          if (-not $ready) {
+            docker compose ps -a
+            docker compose logs --tail 150
+            throw "API readiness check failed"
+          }
+
+      - name: Run smoke test
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass `
+            -File .\scripts\smoke-test.ps1
+
+      - name: Verify analytics services
+        shell: powershell
+        run: |
+          $services = docker compose ps --services --status running
+          $required = @("api", "kafka", "postgres", "analytics-consumer")
+
+          foreach ($service in $required) {
+            if ($services -notcontains $service) {
+              docker compose ps -a
+              docker compose logs --tail 100 $service
+              throw "Required service is not running: $service"
+            }
+          }
+
+          docker compose exec -T postgres `
+            pg_isready -U gameops -d gameops
+
+      - name: Print diagnostics on failure
+        if: failure()
+        shell: powershell
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 200
